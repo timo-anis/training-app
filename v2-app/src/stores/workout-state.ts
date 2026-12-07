@@ -10,6 +10,7 @@ import { emptyAppState, emptyExercise, DAY_ORDER } from '../types/workout';
 import { workoutDayOf, startWorkoutUI, openWorkoutUI, exitWorkoutUI, isSessionStale } from '../lib/workout-day';
 import { latestRestByName, restForCopy } from '../lib/rest-inherit';
 import { clearPersistedRest } from '../lib/rest-persist';
+import { encodeSessionBlob, clearPersistedSession, SESSION_PERSIST_KEY } from '../lib/session-persist';
 import { bootstrapState } from '../services/storage';
 import { sanitizeState } from '../lib/state-sanitize';
 import { PS_UTC } from '../lib/program';
@@ -338,6 +339,24 @@ export function copyDayFrom(srcWeek: number, srcDay: DayOfWeek, tgtWeek: number,
     return { ...s, weeks: [...s.weeks, newDay] };
   });
 }
+
+// Persist the running session (start time + pinned day + active exercise) so
+// it survives a tab-kill / OS-discarded background tab — see
+// lib/session-persist.ts and stores/ui-state.ts (restore on boot). Without
+// this, re-opening Workout Mode after such a reload started a fresh clock at
+// 0 even though the rest timer and completed sets were still correct.
+uiState.subscribe(ui => {
+  if (ui.workoutActive && ui.workoutStartTime != null && ui.workoutWeek != null && ui.workoutDay != null) {
+    try {
+      localStorage.setItem(
+        SESSION_PERSIST_KEY,
+        encodeSessionBlob(ui.workoutStartTime, ui.workoutWeek, ui.workoutDay, ui.activeExerciseIndex)
+      );
+    } catch { /* ignore */ }
+  } else {
+    clearPersistedSession();
+  }
+});
 
 // ---- Workout mode actions ----
 export function startWorkout() {

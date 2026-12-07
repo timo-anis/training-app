@@ -7,6 +7,10 @@ import { writable, derived, get } from 'svelte/store';
 import type { User } from '@supabase/supabase-js';
 import type { UIState } from '../types/workout';
 import { DAY_ORDER } from '../types/workout';
+import {
+  decodeSessionBlob, sessionBlobUsable, clearPersistedSession, SESSION_PERSIST_KEY,
+  type SessionBlob,
+} from '../lib/session-persist';
 
 // ---- Theme (dark | presentation) ----
 export type Theme = 'dark' | 'presentation';
@@ -92,18 +96,36 @@ export function clearStoredNavSnapshot(): void {
   _navSnapshot = null;
   try { localStorage.removeItem(UI_NAV_KEY); } catch { /* ignore */ }
 }
+
+// ---- Workout session restore (survives a tab-kill / OS-discarded background
+// tab — see lib/session-persist.ts; mirrors the rest-timer restore below) ----
+function loadStoredSession(): SessionBlob | null {
+  try {
+    const blob = decodeSessionBlob(localStorage.getItem(SESSION_PERSIST_KEY));
+    if (!blob) return null;
+    if (!sessionBlobUsable(blob, Date.now())) {
+      clearPersistedSession(); // forgotten session (>4h old) — do not resurrect
+      return null;
+    }
+    return blob;
+  } catch {
+    return null;
+  }
+}
+const _storedSession = loadStoredSession();
+
 export const uiState = writable<UIState>({
   week: _storedNav?.week ?? 1,
   day: (_storedNav?.day ?? defaultDay) as UIState['day'],
   search: '',
-  workoutActive: false,
-  workoutMode: false,
-  activeExerciseIndex: 0,
+  workoutActive: _storedSession !== null,
+  workoutMode: false, // never auto-reopen the overlay — the bar/Resume flow does that
+  activeExerciseIndex: _storedSession?.i ?? 0,
   radarMode: (_storedNav?.radarMode ?? 'day') as UIState['radarMode'],
   calendarCollapsed: _storedNav?.calendarCollapsed ?? false,
-  workoutStartTime: null,
-  workoutWeek: null,
-  workoutDay: null,
+  workoutStartTime: _storedSession?.s ?? null,
+  workoutWeek: _storedSession?.w ?? null,
+  workoutDay: _storedSession?.d ?? null,
   restStartTime: null,
   restTotal: null,
   highlightExercise: null,
